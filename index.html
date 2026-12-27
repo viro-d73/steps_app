@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Steplog">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Steplog</title>
+<style>
+:root{--brand:#007aff;--card:#f2f2f7;--sep:#d8d8dc;--sec:#8a8a8e;--green:#34c759;--red:#ff3b30;--warm:#ff6b29}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:#fff;color:#000;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;overscroll-behavior:none}
+#app{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 90px)}
+h1{font-size:34px;margin:0 0 12px}
+.card{background:var(--card);border-radius:18px;padding:14px;margin-bottom:16px}
+.sec{color:var(--sec)}.small{font-size:13px;line-height:1.45}.hd{font-size:17px;font-weight:600}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:14px;font:600 17px inherit;font-family:inherit;color:#fff;background:var(--brand);margin-bottom:10px;cursor:pointer;text-align:center}
+.btn.tonal{background:rgba(0,122,255,.12);color:var(--brand)}
+.btn.red{background:rgba(255,59,48,.12);color:var(--red)}
+.ring{position:relative;width:250px;height:250px;margin:4px auto 18px}
+.ring svg{transform:rotate(-90deg)}
+.ring .in{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.big{font-size:48px;font-weight:700;font-variant-numeric:tabular-nums}
+.tiles{display:flex;gap:8px;margin-bottom:16px}
+.tile{flex:1;background:var(--card);border-radius:12px;padding:10px;min-width:0}
+.tile .v{font-weight:600;font-size:17px;margin-top:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.seg{display:flex;background:#e3e3e8;border-radius:9px;padding:2px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:none;color:#000;padding:7px;border-radius:7px;font:500 14px inherit;font-family:inherit}
+.seg button.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.pager{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.pager button{border:0;background:none;color:var(--brand);font-size:28px;padding:0 12px}
+.pager button:disabled{color:#c4c4c7}
+.list{background:var(--card);border-radius:12px;overflow:hidden;margin-bottom:16px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;border-bottom:.5px solid var(--sep);font-variant-numeric:tabular-nums}
+.item:last-child{border-bottom:0}
+.item input{width:110px;border:0;border-radius:8px;padding:8px;text-align:right;color:var(--brand);font:600 16px inherit;font-family:inherit;background:#fff}
+.item input[type=date]{width:160px}
+.tabbar{position:fixed;bottom:0;left:0;right:0;display:flex;background:rgba(249,249,251,.94);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:.5px solid var(--sep);padding:7px 0 calc(env(safe-area-inset-bottom) + 6px)}
+.tabbar button{flex:1;border:0;background:none;color:var(--sec);font:500 10px inherit;font-family:inherit;display:flex;flex-direction:column;align-items:center;gap:3px}
+.tabbar button.on{color:var(--brand)}
+.tabbar svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:#1c1c1e;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;width:max-content;max-width:90%;text-align:center}
+ol{padding-left:20px;margin:8px 0}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="tabbar" id="tabs"></div>
+<input type="file" id="file" accept=".zip,.xml,.json" hidden>
+<script>
+const KEY='steplog';
+let S={goal:8000,height:170,weight:70,days:{}};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Could not save')}};
+let UI={tab:'today',range:'week',off:0};
+const $=s=>document.querySelector(s);
+const pad=n=>String(n).padStart(2,'0');
+const key=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,12);
+const today=()=>addDays(new Date(),0);
+const steps=d=>S.days[key(d)]||0;
+const fmt=n=>Math.round(n).toLocaleString();
+const km=n=>n*S.height*0.415/100000;               // stride ≈ 41.5% of height
+const kcal=n=>n*S.weight*0.0005;                    // rough walking estimate
+const short=d=>d.toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+
+function toast(m){document.querySelectorAll('.toast').forEach(x=>x.remove());const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
+
+function period(range,off){
+  const t=today();let start,len,label;
+  if(range==='week'){start=addDays(t,-((t.getDay()+6)%7)+off*7);len=7;label=short(start)+' – '+short(addDays(start,6))}
+  else{start=new Date(t.getFullYear(),t.getMonth()+off,1,12);len=new Date(start.getFullYear(),start.getMonth()+1,0).getDate();label=start.toLocaleDateString('en-GB',{month:'long',year:'numeric'})}
+  const days=[...Array(len)].map((_,i)=>addDays(start,i));
+  return {days,label,past:days.filter(d=>key(d)<=key(t))};
+}
+function stats(days){
+  const v=days.map(steps),total=v.reduce((a,b)=>a+b,0),rec=v.filter(x=>x>0).length;
+  let best=null;days.forEach(d=>{if(steps(d)>0&&(!best||steps(d)>steps(best)))best=d});
+  return {total,rec,avg:rec?total/rec:0,best,hit:v.filter(x=>x>=S.goal).length};
+}
+function streak(){
+  let d=today(),n=0;if(steps(d)<S.goal)d=addDays(d,-1);
+  while(steps(d)>=S.goal){n++;d=addDays(d,-1)}return n;
+}
+
+function chart(p){
+  const W=340,H=170,v=p.days.map(steps),max=Math.max(S.goal*1.15,...v),bw=W/p.days.length,y=x=>H-x/max*H;
+  let s=`<svg viewBox="0 0 ${W} ${H+18}" width="100%">`;
+  p.days.forEach((d,i)=>{
+    if(v[i])s+=`<rect x="${i*bw+bw*.15}" y="${y(v[i])}" width="${bw*.7}" height="${H-y(v[i])}" rx="${Math.min(4,bw*.3)}" fill="${v[i]>=S.goal?'#34c759':'#007aff'}"/>`;
+    if(p.days.length===7||i%7===0)s+=`<text x="${i*bw+bw/2}" y="${H+14}" font-size="11" fill="#8a8a8e" text-anchor="middle">${p.days.length===7?'MTWTFSS'[i]:i+1}</text>`;
+  });
+  return s+`<line x1="0" x2="${W}" y1="${y(S.goal)}" y2="${y(S.goal)}" stroke="#ff6b29" stroke-width="1.5" stroke-dasharray="5 4"/></svg>`;
+}
+const pager=p=>`<div class="seg">${['week','month'].map(r=>`<button class="${UI.range===r?'on':''}" onclick="UI.range='${r}';UI.off=0;render()">${r==='week'?'Weekly':'Monthly'}</button>`).join('')}</div>
+<div class="pager"><button aria-label="Previous" onclick="UI.off--;render()">‹</button><span class="hd">${p.label}</span><button aria-label="Next" ${UI.off>=0?'disabled':''} onclick="UI.off++;render()">›</button></div>`;
+const tile=(l,v)=>`<div class="tile"><div class="sec small">${l}</div><div class="v">${v}</div></div>`;
+
+const Screens={
+today(){
+  const n=steps(today()),f=Math.min(1,n/S.goal),C=2*Math.PI*108;
+  return `<h1>Today</h1><div class="ring"><svg width="250" height="250"><circle cx="125" cy="125" r="108" fill="none" stroke="#f2f2f7" stroke-width="22"/>${n?`<circle cx="125" cy="125" r="108" fill="none" stroke="${f>=1?'#34c759':'#007aff'}" stroke-width="22" stroke-linecap="round" stroke-dasharray="${C*f} ${C}"/>`:''}</svg>
+  <div class="in"><div class="big">${fmt(n)}</div><div class="sec">of ${fmt(S.goal)} steps</div><div class="hd" style="color:${f>=1?'var(--green)':'var(--warm)'}">${f>=1?'Goal reached!':fmt(S.goal-n)+' to go'}</div></div></div>
+  <div class="tiles">${tile('Distance',km(n).toFixed(2)+' km')}${tile('Calories',fmt(kcal(n))+' kcal')}${tile('Streak',streak()+' days')}</div>
+  <button class="btn ${counting?'red':''}" onclick="toggleCount()">${counting?'Stop counting':'▶ Start step counter'}</button>
+  <div class="sec small" style="margin:0 4px 16px">The counter only works while Steplog is open with the screen on. For all-day steps, use Apple Health below.</div>
+  <button class="btn tonal" onclick="pasteSteps()">Paste today's steps from Health</button>
+  <button class="btn tonal" onclick="editDay(today())">Enter steps by hand</button>`;
+},
+progress(){
+  const p=period(UI.range,UI.off),st=stats(p.past),goal=S.goal*p.days.length,pc=Math.round(st.total/goal*100);
+  return `<h1>Progress</h1>${pager(p)}<div class="card">${chart(p)}<div class="sec small">Dashed line: daily goal. Green: goal reached.</div></div>
+  <div class="card"><div class="hd">${fmt(st.total)} of ${fmt(goal)} steps (${pc}%)</div><div style="height:8px;background:#fff;border-radius:4px;margin-top:10px"><div style="height:8px;border-radius:4px;background:var(--brand);width:${Math.min(100,pc)}%"></div></div></div>
+  <div class="list">${[...p.past].reverse().map(d=>`<div class="item" onclick="editDay(new Date('${key(d)}T12:00'))"><span>${d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}</span><b style="color:${steps(d)>=S.goal?'var(--green)':'#000'}">${fmt(steps(d))} <span class="sec">›</span></b></div>`).join('')}</div>`;
+},
+report(){
+  const p=period(UI.range,UI.off),st=stats(p.past),r=report();
+  return `<h1>Report</h1>${pager(p)}<div class="tiles">${tile('Total steps',fmt(st.total))}${tile('Daily average',fmt(st.avg))}</div>
+  <div class="tiles">${tile('Goal days',st.hit+' / '+p.past.length)}${tile('Best day',st.best?fmt(steps(st.best)):'–')}</div>
+  <div class="tiles">${tile('Distance',km(st.total).toFixed(1)+' km')}${tile('Calories',fmt(kcal(st.total))+' kcal')}</div>
+  <div class="card">${r.notes.map(x=>`<div style="padding:4px 0">${x}</div>`).join('')}</div>
+  <button class="btn" onclick="share()">Share report</button>`;
+},
+settings(){
+  const field=(l,k,min,max)=>`<div class="item"><span>${l}</span><input type="number" inputmode="numeric" value="${S[k]}" onchange="setNum('${k}',this.value,${min},${max})"></div>`;
+  return `<h1>Settings</h1><div class="list">${field('Daily step goal','goal',500,100000)}${field('Height (cm)','height',100,230)}${field('Weight (kg)','weight',30,300)}</div>
+  <div class="card small"><div class="hd">Today's steps from Apple Health</div>Make this once in the <b>Shortcuts</b> app:<ol><li>Add <b>Find Health Samples</b>: Type is <b>Steps</b>, Start Date is <b>today</b>. If you also wear an Apple Watch, add Source is your iPhone or your Watch, so steps aren't counted twice.</li><li>Add <b>Calculate Statistics</b>: <b>Sum</b>.</li><li>Add <b>Copy to Clipboard</b>.</li></ol>Run it, open Steplog and tap <b>Paste today's steps from Health</b>.</div>
+  <div class="card small"><div class="hd">Import your whole history</div>In <b>Health</b>, tap your picture → <b>Export All Health Data</b> → Save to Files. Then choose that zip here. It is read on your phone only.</div>
+  <button class="btn tonal" onclick="pick()">Import Health export or backup</button>
+  <button class="btn tonal" onclick="backup()">Save a backup</button>
+  <button class="btn red" onclick="erase()">Erase all data</button>`;
+}};
+
+function report(){
+  const p=period(UI.range,UI.off),st=stats(p.past),notes=[],word=UI.range;
+  if(!st.total)return {st,p,notes:['No steps recorded for this '+word+' yet.']};
+  // compare with the same number of days of the period before, so a half-finished week is fair
+  const prev=stats(period(UI.range,UI.off-1).days.slice(0,p.past.length));
+  if(prev.avg){const c=Math.round((st.avg/prev.avg-1)*100);notes.push(c?`📈 Daily average is <b>${Math.abs(c)}% ${c>0?'higher':'lower'}</b> than the ${word} before.`:`Daily average is the same as the ${word} before.`)}
+  notes.push(`🏅 Best day: <b>${st.best.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'short'})}</b> with ${fmt(steps(st.best))} steps.`);
+  notes.push(st.avg>=S.goal?`✅ Your average is above your goal of ${fmt(S.goal)}.`:`🎯 ${fmt(S.goal-st.avg)} more steps a day would bring your average to your goal.`);
+  if(st.rec<p.past.length)notes.push(`ℹ️ ${p.past.length-st.rec} day(s) have no data and are left out of the average.`);
+  return {st,p,notes};
+}
+async function share(){
+  const {st,p}=report();
+  const text=`Steplog ${UI.range}ly report, ${p.label}\nTotal: ${fmt(st.total)} steps\nDaily average: ${fmt(st.avg)}\nGoal days: ${st.hit}/${p.past.length}\nBest day: ${st.best?short(st.best)+' ('+fmt(steps(st.best))+')':'–'}\nDistance: ${km(st.total).toFixed(1)} km (estimate)`;
+  try{if(navigator.share)await navigator.share({text});else{await navigator.clipboard.writeText(text);toast('Report copied')}}catch(e){}
+}
+
+/* ---------- entering steps ---------- */
+function setDay(k,n){if(n>0)S.days[k]=Math.round(n);else delete S.days[k];save();render()}
+// accepts 8432, 8'432, 8,432, 8.432 or 8432.0
+function parseNum(t){t=String(t).trim().replace(/[\s'’]/g,'').replace(/[.,](?=\d{3}(\D|$))/g,'').replace(',','.');return /^\d+(\.\d+)?$/.test(t)&&+t<=200000?Math.round(+t):null}
+function editDay(d){
+  const t=prompt('Steps on '+short(d),steps(d)||'');if(t===null)return;
+  const n=t.trim()===''?0:parseNum(t);if(n===null)return toast('Please enter a number');setDay(key(d),n);
+}
+async function pasteSteps(){
+  let t='';try{t=await navigator.clipboard.readText()}catch(e){return toast('Could not read the clipboard. Use "Enter steps by hand".')}
+  const n=parseNum(t);if(n===null)return toast('No step number on the clipboard. Run your shortcut first.');
+  setDay(key(today()),n);toast('Today set to '+fmt(n)+' steps');
+}
+function setNum(k,v,min,max){const n=Number(v);if(n>=min&&n<=max){S[k]=Math.round(n);save()}else toast(`Enter ${min}–${max}`);render()}
+
+/* ---------- step counter (motion sensor) ---------- */
+let counting=false,wake=null,det;
+// A step is a bump in acceleration. Counting starts after 6 in a rhythm, so picking up the phone is ignored.
+function makeDetector(){
+  let base=9.81,smooth=9.81,armed=true,last=0,run=0;
+  return (mag,t)=>{
+    base+=(mag-base)*0.02;smooth+=(mag-smooth)*0.25;const x=smooth-base;
+    if(x<0.3)armed=true;
+    if(armed&&x>1.1&&t-last>300){armed=false;run=t-last<1200?run+1:1;last=t;return run<6?0:run===6?6:1}
+    return 0;
+  };
+}
+function onMotion(e){
+  const a=e.accelerationIncludingGravity;if(!a||a.x===null)return;
+  const n=det(Math.hypot(a.x,a.y,a.z),performance.now());
+  if(n){const k=key(today());S.days[k]=(S.days[k]||0)+n;save();if(UI.tab==='today')render()}
+}
+async function keepAwake(){try{wake=await navigator.wakeLock.request('screen')}catch(e){}}
+async function toggleCount(){
+  if(counting){counting=false;removeEventListener('devicemotion',onMotion);if(wake)wake.release().catch(()=>{});return render()}
+  if(!window.DeviceMotionEvent)return toast('No motion sensor on this device');
+  if(DeviceMotionEvent.requestPermission){try{if(await DeviceMotionEvent.requestPermission()!=='granted')return toast('Motion access was not allowed')}catch(e){return toast('Motion access was not allowed')}}
+  det=makeDetector();counting=true;addEventListener('devicemotion',onMotion);keepAwake();render();
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(counting)keepAwake();render()}});
+
+/* ---------- import, backup ---------- */
+function pick(){$('#file').value='';$('#file').click()}
+async function zipEntry(file){
+  const tail=new DataView(await file.slice(Math.max(0,file.size-70000)).arrayBuffer());
+  let e=tail.byteLength-22;while(e>=0&&tail.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw Error('not a zip');
+  let count=tail.getUint16(e+10,true),size=tail.getUint32(e+12,true),off=tail.getUint32(e+16,true);
+  if(off===0xffffffff||count===0xffff){ // zip64
+    const z=Number(tail.getBigUint64(e-20+8,true)),h=new DataView(await file.slice(z,z+56).arrayBuffer());
+    count=Number(h.getBigUint64(32,true));size=Number(h.getBigUint64(40,true));off=Number(h.getBigUint64(48,true));
+  }
+  const cd=new DataView(await file.slice(off,off+size).arrayBuffer());
+  let p=0,best=null;
+  for(let i=0;i<count;i++){
+    const method=cd.getUint16(p+10,true);let csize=cd.getUint32(p+20,true),usize=cd.getUint32(p+24,true),lo=cd.getUint32(p+42,true);
+    const nl=cd.getUint16(p+28,true),xl=cd.getUint16(p+30,true),cl=cd.getUint16(p+32,true);
+    const name=new TextDecoder().decode(new Uint8Array(cd.buffer,p+46,nl));
+    for(let x=p+46+nl;x<p+46+nl+xl;x+=4+cd.getUint16(x+2,true))if(cd.getUint16(x,true)===1){
+      let q=x+4;const next=()=>{const v=Number(cd.getBigUint64(q,true));q+=8;return v};
+      if(usize===0xffffffff)usize=next();if(csize===0xffffffff)csize=next();if(lo===0xffffffff)lo=next();
+    }
+    if(/\.xml$/i.test(name)&&!/cda/i.test(name)&&(!best||usize>best.usize))best={method,csize,usize,lo};
+    p+=46+nl+xl+cl;
+  }
+  if(!best)throw Error('no export.xml');
+  const h=new DataView(await file.slice(best.lo,best.lo+30).arrayBuffer());
+  const start=best.lo+30+h.getUint16(26,true)+h.getUint16(28,true);
+  const raw=file.slice(start,start+best.csize).stream();
+  return best.method===8?raw.pipeThrough(new DecompressionStream('deflate-raw')):raw;
+}
+async function readHealth(stream){
+  const reader=stream.pipeThrough(new TextDecoderStream()).getReader(),sum={};
+  const re=/<Record type="HKQuantityTypeIdentifierStepCount"[^>]*>/g;
+  const attr=(s,n)=>(s.match(new RegExp(' '+n+'="([^"]*)"'))||[])[1];
+  let buf='';
+  for(;;){
+    const {value,done}=await reader.read();if(done)break;
+    buf+=value;const cut=buf.lastIndexOf('<');if(cut<0)continue;
+    for(const m of buf.slice(0,cut).match(re)||[]){
+      const d=(attr(m,'startDate')||'').slice(0,10),src=attr(m,'sourceName'),v=+attr(m,'value');
+      if(d&&v){(sum[d]||(sum[d]={}))[src]=(sum[d][src]||0)+v}
+    }
+    buf=buf.slice(cut);
+  }
+  // iPhone and Watch both record the same walk: take the biggest source per day instead of adding them
+  const out={};for(const d in sum)out[d]=Math.round(Math.max(...Object.values(sum[d])));
+  return out;
+}
+$('#file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    if(/\.json$/i.test(f.name)){
+      const j=JSON.parse(await f.text());if(!j.days||!(j.goal>0))throw Error('bad');
+      if(!confirm('Replace your data with this backup?'))return;
+      const days={};for(const [k,v] of Object.entries(j.days))if(/^\d{4}-\d\d-\d\d$/.test(k)&&v>0)days[k]=Math.round(v);
+      S={goal:+j.goal,height:+j.height||170,weight:+j.weight||70,days};
+    }else{
+      toast('Reading… this can take a minute');
+      const days=await readHealth(/\.zip$/i.test(f.name)?await zipEntry(f):f.stream());
+      const n=Object.keys(days).length;if(!n)return toast('No steps found in that file');
+      Object.assign(S.days,days);toast('Imported '+n+' days');
+    }
+    save();render();
+  }catch(err){toast('Could not read that file')}
+};
+async function backup(){
+  const file=new File([JSON.stringify(S)],'steplog-backup-'+key(today())+'.json',{type:'application/json'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]})}catch(e){}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();
+}
+function erase(){if(confirm('Erase all steps and settings? This cannot be undone.')){try{localStorage.removeItem(KEY)}catch(e){}S={goal:8000,height:170,weight:70,days:{}};render()}}
+
+const TABS=[['today','Today','<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>'],['progress','Progress','<path d="M5 20v-8M12 20V4M19 20v-12"/>'],['report','Report','<path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/>'],['settings','Settings','<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#fff"/><circle cx="15" cy="17" r="2.5" fill="#fff"/>']];
+function render(){
+  $('#app').innerHTML=Screens[UI.tab]();
+  $('#tabs').innerHTML=TABS.map(([id,l,i])=>`<button class="${UI.tab===id?'on':''}" onclick="UI.tab='${id}';UI.off=0;render();scrollTo(0,0)"><svg viewBox="0 0 24 24">${i}</svg>${l}</button>`).join('');
+}
+render();
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(()=>{})}
+</script>
+</body>
+</html>
